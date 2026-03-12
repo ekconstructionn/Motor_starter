@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>ESP8266 Relay Control</title>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+  <style>
+    /* Full-screen moon + space background */
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+      height: 100vh;
+      overflow: hidden;
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+      background: url('https://images.unsplash.com/photo-1561484935-0d2e1c1b0c83?auto=format&fit=crop&w=1350&q=80') no-repeat center center fixed;
+      background-size: cover;
+    }
+
+    /* Dark overlay for readability */
+    body::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,20,0.5);
+      z-index: -1;
+    }
+
+    /* Glow container for login/control */
+    #loginDiv, #controlDiv {
+      display: none;
+      background: rgba(0,0,30,0.85);
+      padding: 50px;
+      border-radius: 20px;
+      box-shadow: 0 0 35px 10px #66f0ff;
+      width: 400px;
+      text-align: center;
+      animation: fadeIn 0.8s ease;
+      backdrop-filter: blur(6px);
+    }
+
+    h1 {
+      margin-bottom: 20px;
+      font-size: 2em;
+      text-shadow: 0 0 15px #66f0ff;
+    }
+
+    h2 {
+      margin-bottom: 20px;
+      font-size: 1.2em;
+      text-shadow: 0 0 10px #66f0ff;
+    }
+
+    input {
+      font-size: 18px;
+      padding: 12px;
+      margin: 12px 0;
+      width: 85%;
+      border-radius: 12px;
+      border: none;
+      outline: none;
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      box-shadow: inset 0 3px 6px rgba(102,240,255,0.3);
+      transition: all 0.3s ease;
+    }
+
+    input::placeholder {
+      color: #66f0ff;
+      opacity: 0.8;
+    }
+
+    input:focus {
+      box-shadow: 0 0 15px #00b3ff;
+      background: rgba(255,255,255,0.15);
+    }
+
+    /* Buttons */
+    button {
+      font-size: 20px;
+      padding: 15px 40px;
+      margin: 15px;
+      border: none;
+      border-radius: 15px;
+      cursor: pointer;
+      font-weight: bold;
+      transition: all 0.3s ease;
+      box-shadow: 0 0 20px rgba(102,240,255,0.7);
+      color: white;
+    }
+
+    button.active {
+      background: linear-gradient(45deg, #00ffcc, #00b3ff);
+      box-shadow: 0 0 25px #00b3ff;
+    }
+
+    button.inactive {
+      background: linear-gradient(45deg, #ff0055, #ff3399);
+      box-shadow: 0 0 25px #ff3399;
+    }
+
+    button:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 0 30px rgba(102,240,255,0.9);
+    }
+
+    #controlDiv button:last-child {
+      background: linear-gradient(45deg, #ffaa00, #ffcc00);
+      color: #000;
+      box-shadow: 0 0 25px #ffaa00;
+    }
+
+    #status {
+      font-size: 18px;
+      margin-top: 20px;
+      font-weight: bold;
+      text-shadow: 0 0 10px #66f0ff;
+    }
+
+    #loginMsg {
+      color: #ffdd55;
+      font-weight: bold;
+      margin-top: 10px;
+      text-shadow: 0 0 8px #ffdd55;
+    }
+
+    @keyframes fadeIn {
+      0% {opacity: 0; transform: scale(0.9);}
+      100% {opacity: 1; transform: scale(1);}
+    }
+  </style>
+</head>
+<body>
+  <!-- Login Page -->
+  <div id="loginDiv">
+    <h1>Login</h1>
+    <input type="email" id="email" placeholder="Email"><br>
+    <input type="password" id="password" placeholder="Password"><br>
+    <button onclick="login()">Login</button>
+    <p id="loginMsg"></p>
+  </div>
+
+  <!-- Relay Control Page -->
+  <div id="controlDiv">
+    <h1>SUBI-Tech</h1>
+    <h2>Motor Control</h2>
+    <button id="relay1Btn" onclick="toggleRelay(1)">Relay 1</button>
+    <button id="relay2Btn" onclick="toggleRelay(2)">Relay 2</button>
+    <div id="status">Status: IDLE</div>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDG4dFxq-mxVU3EUz1DTYqQciYEF_5-Mn8",
+      authDomain: "starter-a9d2e.firebaseapp.com",
+      databaseURL: "https://starter-a9d2e-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "starter-a9d2e",
+      storageBucket: "starter-a9d2e.firebasestorage.app",
+      messagingSenderId: "654539148207",
+      appId: "1:654539148207:web:adbab1bf79a896bc61fd5a",
+      measurementId: "G-XWDSZ3XPBS"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+
+    document.getElementById("loginDiv").style.display = "block";
+
+    function login() {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      auth.signInWithEmailAndPassword(email, password)
+        .then(() => {
+          document.getElementById("loginDiv").style.display = "none";
+          document.getElementById("controlDiv").style.display = "block";
+        })
+        .catch((error) => {
+          document.getElementById("loginMsg").innerText = error.message;
+        });
+    }
+
+    function logout() {
+      auth.signOut().then(() => {
+        document.getElementById("controlDiv").style.display = "none";
+        document.getElementById("loginDiv").style.display = "block";
+      });
+    }
+
+    auth.onAuthStateChanged(user => {
+      if(user){
+        document.getElementById("loginDiv").style.display = "none";
+        document.getElementById("controlDiv").style.display = "block";
+      } else {
+        document.getElementById("loginDiv").style.display = "block";
+        document.getElementById("controlDiv").style.display = "none";
+      }
+    });
+
+    function toggleRelay(relay) {
+      if(relay === 1) {
+        db.ref("/device/command").set("ON");
+        document.getElementById("status").innerText = "Status: Relay 1 Triggered";
+      } else if(relay === 2) {
+        db.ref("/device/command").set("OFF");
+        document.getElementById("status").innerText = "Status: Relay 2 Triggered";
+      }
+    }
+
+    db.ref("/device/command").on("value", (snapshot) => {
+      const cmd = snapshot.val();
+      const r1Btn = document.getElementById("relay1Btn");
+      const r2Btn = document.getElementById("relay2Btn");
+
+      if(cmd === "ON") {
+        r1Btn.className = "active";
+        r2Btn.className = "inactive";
+      } else if(cmd === "OFF") {
+        r1Btn.className = "inactive";
+        r2Btn.className = "active";
+      } else {
+        r1Btn.className = "inactive";
+        r2Btn.className = "inactive";
+        document.getElementById("status").innerText = "Status: IDLE";
+      }
+    });
+  </script>
+</body>
+</html>
